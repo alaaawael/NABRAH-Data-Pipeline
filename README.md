@@ -82,6 +82,8 @@ Stack: Python, OpenCV, MediaPipe Tasks API, NumPy, SciPy, scikit-learn, tqdm. Po
 
 ![Pipeline flow](assets/pipeline.png)
 
+The figure under [See the landmarks on one clip](#see-the-landmarks-on-one-clip) is what this extraction produces for one clip from the corpus.
+
 
 | Setting | Value |
 | --- | --- |
@@ -144,6 +146,10 @@ python src/demo_skeleton.py --video path/to/clip.mp4 --out skeleton.png
 ```
 
 It runs the same extraction, normalization and resampling as `src/preprocess.py` on that clip, importing those functions rather than copying them, and writes a three-panel PNG with the 54 landmarks drawn over the first, middle and last frame. It prints the tensor shape the pipeline produces for the clip. The two MediaPipe models are downloaded into `models/` on first run.
+
+![The 54 extracted landmarks on one clip from the corpus](assets/skeleton-demo.png)
+
+*One clip from the corpus, 478x850 at 30 fps, 26 frames, 0.87 s, with the landmarks drawn on the first, middle and last frame. The signer's face is blurred. Blue is the pose chain (shoulders, elbows, wrists) and the pose dots, red is the hand skeleton. This framing crops the arms, so some pose points fall outside the picture and the chain runs off the edge of the panel; that is why the shoulder, not the frame edge, is the anchor.*
 
 ### The English script
 
@@ -226,7 +232,7 @@ NABRAH-Data-Pipeline/
 ├── requirements-asl.txt            # English pipeline: MediaPipe pinned to 0.10.21
 ├── .gitignore
 ├── .github/workflows/tests.yml     # pytest on every push and pull request
-├── assets/                         # the six figures in this README
+├── assets/                         # the seven figures in this README
 ├── docs/
 │   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
 │   └── implementation-notes.md     # as-built: both scripts, against the code
