@@ -1,0 +1,181 @@
+# NABRAH: Data Preprocessing Pipeline
+
+![Python](https://img.shields.io/badge/python-3.10-3776ab) ![MediaPipe](https://img.shields.io/badge/MediaPipe-Tasks%20API-0097a7) ![models](https://img.shields.io/badge/models-PyTorch-ee4c2c) ![License](https://img.shields.io/badge/License-MIT-2ea44f)
+
+The data pipeline behind the sign language recognition modules of NABRAH, a graduation project built by a team of seven.
+
+## My role
+
+I am **Alaa Wael**, one of the seven. I built the **data pipeline** for both recognition modules: the English one on the public ASL Citizen dataset, and the Arabic one on an Egyptian Arabic Sign Language (EgySL) dataset the team recorded from scratch.
+
+Concretely, that is:
+
+- auditing the raw EgySL corpus (73 file-level problems, fixed before a single frame was processed)
+- skeleton extraction with MediaPipe: 54 landmarks per frame, pose plus both hands
+- shoulder-anchored normalization, trimming to the signing window, resampling to a fixed 80 frames
+- per-class stratified splitting and augmentation up to a fixed floor per class
+- exporting the tensors and the label map the classifiers train on
+
+Not my part: the Flutter app, the backend, the model architectures (CTR-GCN for ASL, Transformer + BiLSTM for EgySL), the NLP translation, speech-to-text, voice cloning and the avatar. Those are my teammates' work. The finished application lives at [github.com/Ranimyassaf/Sign-Language-Translator](https://github.com/Ranimyassaf/Sign-Language-Translator).
+
+## What NABRAH is
+
+NABRAH (نبرة, "tone of voice") is a mobile platform for two-way communication between deaf and hearing people. It recognises isolated signs in American Sign Language and in Egyptian Arabic Sign Language, translates between sign gloss and natural language, transcribes speech to text, and renders text back as a 3D avatar animation.
+
+Seven people, one graduation project, two languages.
+
+## Where my data work meets the models
+
+Both recognisers read tensors this pipeline produced. The chain, track by track:
+
+| Step | Arabic (EgySL) | English (ASL Citizen) |
+| --- | --- | --- |
+| Raw input | 5,634 videos the team recorded | ASL Citizen clips |
+| My pipeline | `src/preprocess.py` | the English preprocessing |
+| What the model reads | `(N, 80, 162)` tensors plus a label map | `(3, 64, 115)` tensor per clip |
+| Team's classifier | Transformer encoder + BiLSTM | CTR-GCN, Joints stream |
+| Top-1 on test | 85.35% | 81.87% |
+
+Neither model touches a raw video frame: every sample either of them saw came out of this pipeline. The architectures and the training are my teammates' work; the tensors they trained on are mine.
+
+## The two datasets
+
+| Property | ASL Citizen (English) | EgySL (Arabic) |
+| --- | --- | --- |
+| Source | Public research dataset from Microsoft Research | Recorded from scratch by the team |
+| Word classes | 2,731 | 408 |
+| Video instances | 83,000+ | 5,634 |
+| Signers | n/a | 19 (IDs 1-10, 15-23) |
+| Labels | n/a | Franco-Arabic / Arabizi (`3aiz`, `5amsa`) |
+| Recording | n/a | Front-facing selfie camera, upper-body framing |
+| Resolution and frame rate | n/a | 368x640 to 1440x1440, 23.4 to 60 fps |
+| Clip length | n/a | 0.5 to 4.1 s |
+| Landmarks per frame | 115: 33 body + 42 hand + 40 face | 54: 12 pose + 21 left hand + 21 right hand |
+| Tensor the pipeline produces | `(3, 64, 115)` | `(80, 162)` |
+
+ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was designed and filmed by the team and is not published in full.
+
+### How much data each word had
+
+![Word classes by data tier](assets/class-tiers.png)
+
+408 word classes, spread very unevenly: 86 words had three videos or fewer, 294 had eleven or more.
+
+## The pipeline, as built
+
+This is the EgySL side, the one whose code is in this repo: `src/preprocess.py`, one file, nine steps. `docs/implementation-notes.md` follows the code step by step. `docs/preprocessing-pipeline.md` is the design write-up: it covers the full analysis, including stages the final script simplified.
+
+Stack: Python, OpenCV, MediaPipe Tasks API, NumPy, SciPy, scikit-learn, tqdm. Point it at a folder of videos with one subfolder per word, on any machine.
+
+![Pipeline flow](assets/pipeline.png)
+
+
+| Setting | Value |
+| --- | --- |
+| Frames per clip | 80 |
+| Landmarks per frame | 54: 12 pose, 21 left hand, 21 right hand |
+| Features per frame | 162, three coordinates per landmark |
+| Augmentation floor | 60 training samples per class |
+| Split | per class 80/10/10, seed 42 |
+
+1. **Discovery.** Each subfolder under the raw video root is one word class, and its name is the label. `.mp4`, `.mov`, `.MOV` and `.avi` are picked up. The signer id and video number are parsed from the filename, including the single-underscore variant; the signer id is recorded, and the split later pools all signers.
+2. **Extraction.** MediaPipe's Tasks API, a `HandLandmarker` with `num_hands=2` and a `PoseLandmarker`, all thresholds at 0.5. Every frame gives 12 pose points (indices 11 to 22: shoulders, elbows, wrists and three hand points), 21 left-hand points and 21 right-hand points, each with x, y and z. Points the detector misses are zeros. There is no brightness or contrast handling.
+3. **Trimming.** The clip is cut down to the window between the first and last frame where a hand is detected, plus a two-frame buffer on each side. If that leaves fewer than 5 frames, the original clip is used.
+4. **Normalization.** Per frame, the shoulder midpoint (pose points 11 and 12) is subtracted from every landmark, and all three coordinates are divided by the shoulder width. Frames where a shoulder was not detected are left as they are.
+5. **Resampling.** Cubic interpolation onto 80 evenly spaced points, linear for clips under 4 frames, so every sample has the same length.
+6. **Augmentation.** Each class is topped up to 60 training samples: pick one of its own clips at random, apply 2 to 4 random transforms, repeat. The pool is Gaussian noise (sigma 0.005 to 0.02), speed change (0.8x to 1.2x), rotation in the xy plane (±15°), uniform scale (0.85x to 1.15x), translation (±0.1 on each axis), and frame dropout (1 to 3 frames replaced by the average of their neighbours). Validation and test are never augmented.
+7. **Splitting.** Per class: shuffle with seed 42, then 80/10/10, with at least one clip in train and one in validation, and a fallback that moves one clip into test when a class of 3 or more would otherwise get none. The split runs before augmentation, so no synthetic sample can cross a partition boundary.
+8. **Checkpointing.** Extraction state is pickled every 100 videos, so a Colab session that dies resumes instead of starting over.
+9. **Export.** Six arrays and two JSON files, listed below.
+
+![The 54-point landmark set](assets/landmarks.png)
+
+Before extraction there was a corpus audit: 73 file-level repairs, 13 duplicate folders merged, 45 filenames fixed, 15 duplicate copies deleted, 12 label mismatches resolved by trusting the folder name. That audit ran outside this script, and the design write-up documents it.
+
+### Output artifacts
+
+| File | Shape | Contents |
+| --- | --- | --- |
+| `train_X.npy` | `(N_train, 80, 162)` float32 | Training tensors, real plus augmented |
+| `train_y.npy` | `(N_train,)` int64 | Training labels |
+| `val_X.npy`, `val_y.npy` | `(N_val, 80, 162)`, `(N_val,)` | Validation, real recordings only |
+| `test_X.npy`, `test_y.npy` | `(N_test, 80, 162)`, `(N_test,)` | Test, real recordings only |
+| `label_map.json` | JSON | Index to word, in `LabelEncoder` order |
+| `dataset_stats.json` | JSON | Class count, frame count, feature dimension, partition sizes |
+
+### The English side
+
+For ASL Citizen each clip becomes a `(3, 64, 115)` tensor: 64 uniformly sampled frames of 115 landmarks (33 body, 42 hand, 40 facial) with x, y and visibility channels. Those tensors feed the team's CTR-GCN classifier. The English preprocessing code is not in this repo.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+
+# one subfolder per word, clips named word__signerID_num.mp4
+python src/preprocess.py --raw-videos /path/to/raw_videos --output-dir processed_dataset
+```
+
+Defaults: `raw_videos/` and `processed_dataset/` in the current directory, 80 frames per clip, 60 samples per class. The first run downloads the two MediaPipe model files into `models/` (about 17 MB), which is the only step that needs internet.
+
+Smoke-tested on Python 3.10 with mediapipe 1.3.0 against a six-clip synthetic fixture (two words, three clips each). It wrote `train_X` of shape (120, 80, 162), `val_X` (2, 80, 162) and `test_X` (2, 80, 162), with `--frames 40 --min-samples-per-word 4` giving (8, 40, 162) training instead.
+
+## Results on these tensors
+
+These are the numbers the team's classifiers reached on the data this pipeline produced. The models are my teammates' work; my part is everything upstream of them.
+
+| Model | Data | Top-1 | Top-5 |
+| --- | --- | --- | --- |
+| Transformer encoder + BiLSTM, 294-dimensional per-frame features | EgySL | 85.35% (600/703) | 92.32% (649/703) |
+| CTR-GCN, Joints stream | ASL Citizen | 81.87% | 96.09% |
+
+The EgySL run: 408 classes, 24,480 training samples (real plus augmented), 530 validation and 703 test samples, 2,293,497 parameters, best validation accuracy 84.34%, early stop at epoch 118. On test, mean confidence was 88.6% when the model was right and 45.5% when it was wrong, and accuracy at a confidence of 80% or above was 96.4%. On ASL, the Joints stream alone came within 0.01% of the four-stream fusion (81.88% Top-1), so it shipped as the production model at a quarter of the inference latency.
+
+![Training curve](assets/training-curve.png)
+
+### Limitations
+
+- 7 exact duplicate recordings across val and test (0.6% of 1,233). They are duplicates in the source corpus that landed in different partitions; augmentation never touches val or test.
+- Per-class test coverage averages 1.7 samples: 703 test clips over 407 classes, with one class too small to reach the test split at all. Per-class accuracy is noisy even where the aggregate is not.
+- The split pools all 19 signers, so these numbers measure new recordings from signers the model has already seen signing other words, not generalization to people it has never seen. A signer-holdout split was tried first and rejected: it left validation and test covering only 237 and 91 of the 408 classes.
+
+## Problems found along the way
+
+The design write-up records every problem the pipeline hit across its iterations. The last column says what the shipped script does about it: **Yes** if `src/preprocess.py` implements that fix, **No** if it does not, and **outside the script** for the repairs made to the corpus before extraction ran.
+
+| # | Problem | What it did | What the write-up records | In the shipped script? |
+| --- | --- | --- | --- | --- |
+| 1 | Duplicate folders from inconsistent transliteration | 13 words under-counted | Folders merged, no filename collisions | Outside the script |
+| 2 | Single-underscore filename separator | 45 videos invisible to the manifest builder | Automated rename with a double-application guard | Outside the script |
+| 3 | Windows duplicate file copies | 15 redundant files | Pattern matched and deleted | Outside the script |
+| 4 | Filename prefix not matching its folder | 12 folders with ambiguous labels | Folder name taken as the authoritative label | Yes |
+| 5 | Frame brightness around 60/255 | 9 classes with zero hand detections | CLAHE before extraction | No |
+| 6 | Hip-based normalization anchor | Anchor drift of ±0.035 units, hips often out of frame | Shoulder midpoint anchor, shoulder width scale | Yes |
+| 7 | Raw visibility score as a model feature | Model could learn lighting confidence instead of signs | Replaced with a binary detection flag | No |
+| 8 | Undetected joints defaulting to (0, 0) | A missing hand looked like a hand on the chest | Forward and backward fill from the nearest valid frame | No |
+| 9 | Quality filter skipped for original samples | Poor originals went into train, validation and test unchecked | Filter applied to every sample at export | No |
+| 10 | Temporal reversal augmentation | Reversed directional signs became wrong or invalid signs, straight label noise | Technique removed | Yes |
+| 11 | Fixed 64-frame resampling | Up to 33% compression of longer clips | Raised to 80 frames | Yes |
+| 12 | Signer-holdout split | Validation and test covered 58% and 22% of classes, per-class accuracy 7.47% behind a 49.75% aggregate | Per-class 80/10/10 stratified split | Yes |
+| 13 | Augmentation before splitting | Near-duplicate leakage inflated validation accuracy | Augmentation restricted to post-split training data | Yes |
+
+## Repo layout
+
+```
+NABRAH-Data-Pipeline/
+├── README.md
+├── LICENSE
+├── requirements.txt
+├── .gitignore
+├── assets/                         # the four figures in this README
+├── docs/
+│   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
+│   └── implementation-notes.md     # as-built: what src/preprocess.py does, step by step
+└── src/
+    ├── README.md
+    └── preprocess.py               # the EgySL pipeline, end to end
+```
+
+## More
+
+The full graduation-project thesis, with the model architectures, the application and the other six parts, is available on request.

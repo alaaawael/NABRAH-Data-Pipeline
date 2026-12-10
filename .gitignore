@@ -1,0 +1,17 @@
+# datasets and pipeline artefacts
+*.npy
+*.pkl
+processed_dataset/
+raw_videos/
+extraction_checkpoint.pkl
+models/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# os
+.DS_Store
