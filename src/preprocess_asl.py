@@ -240,6 +240,11 @@ class ASLPreprocessor:
             print(f"[WARN] Unexpected seq shape {seq.shape}, skipping.")
             return None
 
+        # Landmarks MediaPipe never found in this clip are NaN in every frame.
+        # Recorded before interpolation, which fills them with 0 and then shifts
+        # them onto the nose once the clip is centred.
+        never_detected = np.isnan(seq).all(axis=(0, 2))  # (N,)
+
         # (1) Interpolate NaNs
         flat = seq.reshape(T, -1)  # (T, N*C)
         for j in range(flat.shape[1]):
@@ -292,6 +297,12 @@ class ASLPreprocessor:
             scale = 1.0
 
         seq = seq / scale  # geometry-preserving global scale
+
+        # (4b) A landmark that was never detected reads as absent (zeros), not as
+        # a point on the nose. Landmarks found in at least one frame keep their
+        # interpolated values.
+        if never_detected.any():
+            seq[:, never_detected, :] = 0.0
 
         # (5) Rearrange to (C, T, V) = (3, TARGET_FRAMES, 115)
         # seq: (T, V, C) -> (C, T, V)

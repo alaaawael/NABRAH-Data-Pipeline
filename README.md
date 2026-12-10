@@ -153,7 +153,7 @@ The English script was smoke-tested the same way, on Python 3.10 with mediapipe 
 
 The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. The full list, including the harness work needed to run the script outside Colab, is in [docs/implementation-notes.md](docs/implementation-notes.md#changes-from-the-original-colab-script). Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
 
-The English script follows the same pattern: one commit holds the file exactly as it was written, the next holds the harness changes, which are also listed in the implementation notes. Its extraction and normalization code is untouched.
+The English script follows the same pattern: one commit holds the file exactly as it was written, the next holds the harness changes, and the one after fixes a single normalization case, all three listed in the implementation notes. Its extraction code is untouched.
 
 ## Results on these tensors
 

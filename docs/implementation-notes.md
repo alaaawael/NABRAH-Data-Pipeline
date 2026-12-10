@@ -46,7 +46,7 @@ Per clip:
 
 ### Changes from the original English script
 
-The script arrived with its paths hard-coded at the top. These are the changes made since, all of them to how it is run. The extraction and normalization steps above are untouched.
+The script arrived with its paths hard-coded at the top. Items 1 to 6 are about how it is run. Item 7 is the one change to what it computes.
 
 1. The hard-coded `DATASET_ROOT = r"D:\ASL_Citizen"` and the `videos/`, `splits/` and `./processed_chunks` paths derived from it are gone. They are argparse options: `--dataset-root`, `--videos-dir`, `--splits-dir`, `--output-dir`. `videos/` and `splits/` are still resolved under the dataset root by default.
 2. `TARGET_FRAMES`, `CHUNK_SIZE` and `SAVE_DTYPE` moved into `CONFIG` and can be overridden with `--frames`, `--chunk-size` and `--save-dtype`. The defaults are unchanged: 64 frames, 256 samples per chunk, float32. `save_chunk()` takes the dtype as an argument instead of reading the constant.
@@ -54,10 +54,11 @@ The script arrived with its paths hard-coded at the top. These are the changes m
 4. The entry point turns the expected failures (a missing split CSV, a wrong column name, the MediaPipe version) into one `Error: ...` line and exit status 1 instead of a traceback. The `if __name__ == "__main__"` guard was already there.
 5. Clips listed in a split CSV but missing from the videos folder, and clips OpenCV cannot open, used to be skipped in silence. They are counted and reported at the end, with the first few names of each. `[WARN] Cannot open ...` for a corrupt file was already printed per clip.
 6. A module docstring says what the script reads, what it writes, and which MediaPipe API it needs.
+7. Landmarks that were never detected now read as zeros instead of as a point on the nose. Details under "Behaviour worth knowing" below.
 
 ### Behaviour worth knowing
 
-- **Undetected landmark groups.** The interpolation step fills a value that was never found with 0, and centring happens after that. So a hand or a face that MediaPipe never detected in a clip sits at the nose in the output, and every landmark of that group shares one point, rather than reading as zeros. This is the original behaviour and it is documented rather than changed: the tensors the ASL numbers in the README come from were produced this way. In ASL Citizen footage a face and both hands are usually detected, so the case is rare, and it is visible per sample as a group of identical rows.
+- **Undetected landmark groups (fixed).** The interpolation step fills a value that was never found with 0, and centring happens after that. So a hand or a face that MediaPipe never detected in a clip used to end up sitting exactly on the nose: every landmark of that group shared one point, which made "no hand" and "hand at the nose" the same input to the model. The fix, in the commit that carries this note, re-zeroes any landmark that was not detected in any frame of the clip, after centring and scaling. On the fixture clip with no face and no right hand, those two blocks went from a constant `-3.9251` to `0.0`, while the pose block and the detected left hand stayed bit-identical. Landmarks found in at least one frame keep their interpolated values, the tensor stays `(3, 64, 115)` float32, and nothing else in the array changes. The commits before this one, and the ASL numbers in the README, come from the original behaviour.
 - **Short clips.** A clip of 20 frames gives 20 real frames and 44 rows of zeros, because padding happens after centring and scaling.
 - **Class coverage.** `label_map.json` is built from every gloss in the three CSVs, so a class whose only clips are missing from disk still gets an index, with no samples behind it.
 - **`--save-dtype float16`** halves the file size; float32 is the default and the format the tensors were trained in.
