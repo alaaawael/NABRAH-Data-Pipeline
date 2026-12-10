@@ -1,6 +1,6 @@
 # NABRAH: Data Preprocessing Pipeline
 
-![Python](https://img.shields.io/badge/python-3.10-3776ab) ![MediaPipe](https://img.shields.io/badge/MediaPipe-Tasks%20API-0097a7) ![models](https://img.shields.io/badge/models-PyTorch-ee4c2c) ![License](https://img.shields.io/badge/License-MIT-2ea44f)
+![Python](https://img.shields.io/badge/python-3.10-3776ab) ![MediaPipe](https://img.shields.io/badge/MediaPipe-Tasks%20API%20%2B%20Solutions-0097a7) ![models](https://img.shields.io/badge/models-PyTorch-ee4c2c) ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 
 The data pipeline behind the sign language recognition modules of NABRAH, a graduation project built by a team of seven.
 
@@ -11,9 +11,9 @@ I am **Alaa Wael**, one of the seven. I built the **data pipeline** for both rec
 Concretely, that is:
 
 - auditing the raw EgySL corpus (73 file-level problems, fixed before a single frame was processed)
-- skeleton extraction with MediaPipe: 54 landmarks per frame, pose plus both hands
-- shoulder-anchored normalization, trimming to the signing window, resampling to a fixed 80 frames
-- per-class stratified splitting and augmentation up to a fixed floor per class
+- skeleton extraction with MediaPipe on both datasets: 54 landmarks per frame for EgySL (pose plus both hands), 115 for ASL Citizen (pose, both hands and lips)
+- normalization on both sides, and on the EgySL side also trimming to the signing window and resampling to a fixed 80 frames
+- per-class stratified splitting and augmentation up to a fixed floor per class, for EgySL
 - exporting the tensors and the label map the classifiers train on
 
 Not my part: the Flutter app, the backend, the model architectures (CTR-GCN for ASL, Transformer + BiLSTM for EgySL), the NLP translation, speech-to-text, voice cloning and the avatar. Those are my teammates' work. The finished application lives at [github.com/Ranimyassaf/Sign-Language-Translator](https://github.com/Ranimyassaf/Sign-Language-Translator).
@@ -33,7 +33,7 @@ Both recognisers read tensors this pipeline produced. The chain, track by track:
 | Step | Arabic (EgySL) | English (ASL Citizen) |
 | --- | --- | --- |
 | Raw input | 5,634 videos the team recorded | ASL Citizen clips |
-| My pipeline | `src/preprocess.py` | the English preprocessing |
+| My pipeline | `src/preprocess.py` | `src/preprocess_asl.py` |
 | What the model reads | `(N, 80, 162)` tensors plus a label map | `(3, 64, 115)` tensor per clip |
 | Team's classifier | Transformer encoder + BiLSTM | CTR-GCN, Joints stream |
 | Top-1 on test | 85.35% | 81.87% |
@@ -52,7 +52,7 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 | Recording | n/a | Front-facing selfie camera, upper-body framing |
 | Resolution and frame rate | n/a | 368x640 to 1440x1440, 23.4 to 60 fps |
 | Clip length | n/a | 0.5 to 4.1 s |
-| Landmarks per frame | 115: 33 body + 42 hand + 40 face | 54: 12 pose + 21 left hand + 21 right hand |
+| Landmarks per frame | 115: 33 body + 42 hand + 40 lip | 54: 12 pose + 21 left hand + 21 right hand |
 | Tensor the pipeline produces | `(3, 64, 115)` | `(80, 162)` |
 
 ![A slice of the raw dataset folders](assets/dataset-structure.png)
@@ -73,7 +73,7 @@ ASL Citizen is not redistributed here. It is public and available from Microsoft
 
 ## The pipeline, as built
 
-This is the EgySL side, the one whose code is in this repo: `src/preprocess.py`, one file, nine steps. `docs/implementation-notes.md` follows the code step by step. `docs/preprocessing-pipeline.md` is the design write-up: it covers the full analysis, including stages the final script simplified.
+Two scripts, one per dataset, both in `src/`. This section follows the EgySL side, `src/preprocess.py`: one file, nine steps. The ASL Citizen side, `src/preprocess_asl.py`, is under [The English side](#the-english-side). `docs/implementation-notes.md` follows both against the code. `docs/preprocessing-pipeline.md` is the design write-up for the Arabic pipeline: it covers the full analysis, including stages the final script simplified.
 
 Stack: Python, OpenCV, MediaPipe Tasks API, NumPy, SciPy, scikit-learn, tqdm. Point it at a folder of videos with one subfolder per word, on any machine.
 
@@ -115,7 +115,13 @@ Before extraction there was a corpus audit: 73 file-level repairs, 13 duplicate 
 
 ### The English side
 
-For ASL Citizen each clip becomes a `(3, 64, 115)` tensor: 64 uniformly sampled frames of 115 landmarks (33 body, 42 hand, 40 facial) with x, y and visibility channels. Those tensors feed the team's CTR-GCN classifier. The English preprocessing code is not in this repo.
+ASL Citizen is a different dataset, so this side answers it differently. Two choices carry the whole difference, and both follow the data.
+
+**The split comes with the dataset.** ASL Citizen publishes `train.csv`, `val.csv` and `test.csv`, and `src/preprocess_asl.py` reads them as they are and writes one chunk set per split. Using the published partition is what keeps the numbers comparable with the baselines published for ASL Citizen; a split of my own would have measured something else. The EgySL corpus arrived as folders with no partitions, which is why the Arabic side builds one, per class, with a fixed seed.
+
+**The anchor and the landmark set follow the framing.** ASL Citizen clips are full-frame video where the face is visible and carries information, so the English side keeps 40 lip points and centres each clip on the nose. The EgySL clips are upper-body phone video: hips fall outside the frame, so the Arabic side anchors on the shoulder midpoint instead, and the face is small in that framing while isolated words carry little facial grammar, so it keeps no face points at all. Both sides scale by shoulder width, so how far the signer stood from the camera stops mattering in either.
+
+Per clip, the English side samples 64 frames uniformly, extracts 115 landmarks with MediaPipe Holistic (33 pose, 21 + 21 hand, 40 lip), interpolates detections it missed over time, centres on the nose, scales by shoulder width, and stores `(3, 64, 115)` float32 in `.npz` chunks of 256 samples, with `y` and `video_ids` beside `x` and one `label_map.json` for the three splits. Nothing is augmented: the published split is used as it stands, so no synthetic sample crosses a partition.
 
 ## Run it
 
@@ -128,11 +134,26 @@ python src/preprocess.py --raw-videos /path/to/raw_videos --output-dir processed
 
 Defaults: `raw_videos/` and `processed_dataset/` in the current directory, 80 frames per clip, 60 samples per class. The first run downloads the two MediaPipe model files into `models/` (about 17 MB), which is the only step that needs internet.
 
+### The English script
+
+```bash
+pip install -r requirements-asl.txt
+
+# ASL Citizen root, holding videos/ and the dataset's own train.csv, val.csv, test.csv in splits/
+python src/preprocess_asl.py --dataset-root /path/to/ASL_Citizen --output-dir processed_asl
+```
+
+The script needs MediaPipe's legacy Solutions API, which current releases removed, so `requirements-asl.txt` pins `mediapipe==0.10.21` with `numpy<2`. On mediapipe 1.3.0 it stops at the start with a message naming that file, rather than failing partway through a run. `--frames`, `--chunk-size` and `--save-dtype` override the defaults of 64 frames, 256 samples per chunk and float32.
+
 Smoke-tested on Python 3.10 with mediapipe 1.3.0 against a six-clip synthetic fixture (two words, three clips each). It wrote `train_X` of shape (120, 80, 162), `val_X` (2, 80, 162) and `test_X` (2, 80, 162), with `--frames 40 --min-samples-per-word 4` giving (8, 40, 162) training instead. `--max-copies-per-clip 10` caps what one clip may contribute, and on this fixture that brings training down to (22, 80, 162), because a single clip per word reaches the training split and each is limited to ten copies.
+
+The English script was smoke-tested the same way, on Python 3.10 with mediapipe 0.10.21, against a five-clip synthetic fixture over three words plus one unreadable file. It wrote `train` (3, 3, 64, 115), `val` (2, 3, 64, 115) and `test` (1, 3, 64, 115), all float32, and reported the one clip missing from disk and the one it could not open.
 
 ### Notes on the code
 
 The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. The full list, including the harness work needed to run the script outside Colab, is in [docs/implementation-notes.md](docs/implementation-notes.md#changes-from-the-original-colab-script). Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
+
+The English script follows the same pattern: one commit holds the file exactly as it was written, the next holds the harness changes, which are also listed in the implementation notes. Its extraction and normalization code is untouched.
 
 ## Results on these tensors
 
@@ -179,15 +200,17 @@ The design write-up records every problem the pipeline hit across its iterations
 NABRAH-Data-Pipeline/
 ├── README.md
 ├── LICENSE
-├── requirements.txt
+├── requirements.txt                # Arabic pipeline: MediaPipe Tasks, SciPy, scikit-learn
+├── requirements-asl.txt            # English pipeline: MediaPipe pinned to 0.10.21
 ├── .gitignore
 ├── assets/                         # the six figures in this README
 ├── docs/
 │   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
-│   └── implementation-notes.md     # as-built: what src/preprocess.py does, step by step
+│   └── implementation-notes.md     # as-built: both scripts, against the code
 └── src/
     ├── README.md
-    └── preprocess.py               # the EgySL pipeline, end to end
+    ├── preprocess.py               # the EgySL pipeline, end to end
+    └── preprocess_asl.py           # the ASL Citizen pipeline, end to end
 ```
 
 ## More

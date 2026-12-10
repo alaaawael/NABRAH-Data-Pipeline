@@ -1,5 +1,7 @@
 # src
 
+Two scripts, one per dataset.
+
 `preprocess.py` is the Egyptian Arabic Sign Language pipeline, end to end: video discovery, MediaPipe extraction, trimming, normalization, resampling, augmentation, the per-class 80/10/10 split, and export. It runs from the command line, with no Colab paths to edit.
 
 | Function | Stage |
@@ -21,4 +23,24 @@ Options: `--frames`, `--min-samples-per-word`, `--max-copies-per-clip` (0, the d
 
 [docs/implementation-notes.md](../docs/implementation-notes.md) describes each step against the code, and what the script does not do. [docs/preprocessing-pipeline.md](../docs/preprocessing-pipeline.md) is the design write-up behind it.
 
-This repo currently holds the Arabic side. The English (ASL Citizen) preprocessing is not here yet.
+This repo holds both sides. The English (ASL Citizen) preprocessing is `preprocess_asl.py`.
+
+## `preprocess_asl.py`
+
+It reads ASL Citizen's own `train.csv`, `val.csv` and `test.csv` and writes one chunk set per split. No splitting and no augmentation: the dataset's published partition is used as it stands.
+
+| Function | Stage |
+| --- | --- |
+| `ASLPreprocessor.extract` | Uniform frame sampling, MediaPipe Holistic extraction, 33 pose + 21 + 21 hand + 40 lip landmarks per frame |
+| `ASLPreprocessor.process` | Interpolate missed detections, centre on the nose, scale by shoulder width, pad or crop to 64 frames, transpose to `(C, T, V)` |
+| `save_chunk` | Write an `.npz` chunk holding `x`, `y` and `video_ids` |
+| `run_pipeline` | Read the three CSVs, build `label_map.json`, write chunks per split |
+
+```bash
+pip install -r requirements-asl.txt
+python src/preprocess_asl.py --dataset-root /path/to/ASL_Citizen --output-dir processed_asl
+```
+
+Options: `--dataset-root`, `--videos-dir`, `--splits-dir`, `--output-dir`, `--frames` (64), `--chunk-size` (256), `--save-dtype` (float32). The script needs MediaPipe's legacy Solutions API, which current releases removed, so install from `requirements-asl.txt` rather than `requirements.txt`; on a newer MediaPipe it stops with a message saying so.
+
+[docs/implementation-notes.md](../docs/implementation-notes.md#the-english-script-srcpreprocess_aslpy) describes the English script against the code.
