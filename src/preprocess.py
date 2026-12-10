@@ -1,51 +1,13 @@
-"""Egyptian Sign Language — preprocessing pipeline (standalone version).
+"""Egyptian Sign Language preprocessing pipeline: raw videos in, training tensors out.
 
-Run-to-run harness changes versus the original Colab script:
-  1. The hard-coded /content/drive paths are gone. They are argparse options now:
-     --raw-videos, --output-dir, --frames, --min-samples-per-word, with defaults
-     that work on a normal machine (raw_videos/ and processed_dataset/ in the
-     current directory, 80 frames, 60 samples per class).
-  2. Creating the output directory and computing the checkpoint path moved out of
-     module import time into run_pipeline(), so importing this file writes nothing.
-  3. FRAMES_PER_SEQ and MIN_SAMPLES_PER_WORD are still the defaults, but they are
-     read through CONFIG so the CLI can override them. resample_sequence() now
-     defaults target_len to None and reads CONFIG["frames"].
-  4. The two MediaPipe .task files used to be expected in the working directory.
-     They are downloaded into models/ on first run if missing, from Google's
-     published MediaPipe model storage (URLs in MODEL_URLS).
-  5. The "No videos found" error now names --raw-videos instead of a Colab shortcut.
-  6. requirements.txt added alongside this file.
-
-Post-run fixes. These came after the training runs whose numbers the README
-quotes, so 85.35% Top-1 and 92.32% Top-5 were measured with the original
-pipeline, not with this file:
-  7. Mixed coordinate scales. Frames where a shoulder is missing used to stay in
-     raw image coordinates while the rest of the clip was in shoulder-width units.
-     Such frames now take the nearest valid anchor and scale (forward fill, then
-     backward fill), and a clip with no valid anchor at all is skipped and counted.
-  8. The checkpoint ignored configuration and corpus changes. It now stores the
-     extraction settings and a digest of the input file list, and refuses to
-     resume when either differs, naming --no-resume and a fresh --output-dir.
-  9. Two hand detections with the same handedness used to overwrite each other.
-     The higher-confidence one now wins.
- 10. A class with a single source clip used to become 60 copies of it. There is now
-     an optional cap on augmented copies per source clip (--max-copies-per-clip).
-     It is off by default (0 = unlimited), so the default behaviour and the training
-     set sizes are the same as before; with a cap set, the classes where it binds
-     are logged and written into dataset_stats.json.
- 11. The "translate" transform shifted the shoulder anchor after normalization, so
-     it was removed from the pool. The remaining transforms are unchanged.
- 12. The "dropout" transform replaced frames in place, so adjacent picks could read
-     an already-replaced neighbour. It now reads from a snapshot.
- 13. Filenames with no readable signer id were included silently. They now warn
-     once per file and are counted in dataset_stats.json.
-
-Unchanged on purpose: the small-class split rule. A class with one or two clips
-cannot fill three partitions, so it lands in train (and validation) only. That is
-intentional and documented rather than fixed.
+Walks a folder of clips (one subfolder per word class), extracts MediaPipe pose and
+hand landmarks, normalizes and resamples each clip to 80 frames, splits and augments
+the training partition, and writes the tensors plus a label map.
 
 Usage:
     python preprocess.py --raw-videos /path/to/raw_videos --output-dir /path/to/out
+
+The two MediaPipe model files are downloaded into models/ on first run.
 """
 
 import argparse

@@ -132,7 +132,7 @@ Smoke-tested on Python 3.10 with mediapipe 1.3.0 against a six-clip synthetic fi
 
 ### Notes on the code
 
-The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
+The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. The full list, including the harness work needed to run the script outside Colab, is in [docs/implementation-notes.md](docs/implementation-notes.md#changes-from-the-original-colab-script). Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
 
 ## Results on these tensors
 
