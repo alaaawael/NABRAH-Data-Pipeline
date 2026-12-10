@@ -53,6 +53,10 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 | Landmarks per frame | 115: 33 body + 42 hand + 40 face | 54: 12 pose + 21 left hand + 21 right hand |
 | Tensor the pipeline produces | `(3, 64, 115)` | `(80, 162)` |
 
+![A slice of the raw dataset folders](assets/dataset-structure.png)
+
+*Screenshot of the raw corpus: one folder per word class, and the folder name is the label the pipeline reads. This is a slice of the 408 folders.*
+
 ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was built for this project and is not published in full.
 
 The Arabic corpus is not studio footage. It was recorded by Deaf and hard-of-hearing signers themselves, filming on phone front cameras in ordinary rooms, so the clips carry the quality of the setting they were made in: whatever light the room had, moving backgrounds, and often one hand rather than two. That origin is the reason the rest of the pipeline looks the way it does. Clips are trimmed to the signing instead of used as raw phone video. The shoulder, not the frame edge, is the anchor, so distance from the camera and where the signer stands stop mattering. Frames are resampled to a fixed 80, so a 0.5 s sign and a 4.1 s sign become the same shape. Rare words are augmented, because a corpus collected by its own community, by hand, one take at a time, is uneven by nature. The people this tool is for are the people who recorded the data it learns from.
@@ -173,7 +177,7 @@ NABRAH-Data-Pipeline/
 ├── LICENSE
 ├── requirements.txt
 ├── .gitignore
-├── assets/                         # the four figures in this README
+├── assets/                         # the five figures in this README
 ├── docs/
 │   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
 │   └── implementation-notes.md     # as-built: what src/preprocess.py does, step by step
