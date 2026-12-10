@@ -42,7 +42,7 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 
 | Property | ASL Citizen (English) | EgySL (Arabic) |
 | --- | --- | --- |
-| Source | Public research dataset from Microsoft Research | Recorded from scratch by the team |
+| Source | Public research dataset from Microsoft Research | Recorded from scratch for this project |
 | Word classes | 2,731 | 408 |
 | Video instances | 83,000+ | 5,634 |
 | Signers | n/a | 19 (IDs 1-10, 15-23) |
@@ -53,7 +53,9 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 | Landmarks per frame | 115: 33 body + 42 hand + 40 face | 54: 12 pose + 21 left hand + 21 right hand |
 | Tensor the pipeline produces | `(3, 64, 115)` | `(80, 162)` |
 
-ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was designed and filmed by the team and is not published in full.
+ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was built for this project and is not published in full.
+
+The Arabic corpus is not studio footage. It was recorded by Deaf and hard-of-hearing signers themselves, filming on phone front cameras in ordinary rooms, so the clips carry the quality of the setting they were made in: whatever light the room had, moving backgrounds, and often one hand rather than two. That origin is the reason the rest of the pipeline looks the way it does. Clips are trimmed to the signing instead of used as raw phone video. The shoulder, not the frame edge, is the anchor, so distance from the camera and where the signer stands stop mattering. Frames are resampled to a fixed 80, so a 0.5 s sign and a 4.1 s sign become the same shape. Rare words are augmented, because a corpus collected by its own community, by hand, one take at a time, is uneven by nature. The people this tool is for are the people who recorded the data it learns from.
 
 ### How much data each word had
 
@@ -118,7 +120,11 @@ python src/preprocess.py --raw-videos /path/to/raw_videos --output-dir processed
 
 Defaults: `raw_videos/` and `processed_dataset/` in the current directory, 80 frames per clip, 60 samples per class. The first run downloads the two MediaPipe model files into `models/` (about 17 MB), which is the only step that needs internet.
 
-Smoke-tested on Python 3.10 with mediapipe 1.3.0 against a six-clip synthetic fixture (two words, three clips each). It wrote `train_X` of shape (120, 80, 162), `val_X` (2, 80, 162) and `test_X` (2, 80, 162), with `--frames 40 --min-samples-per-word 4` giving (8, 40, 162) training instead.
+Smoke-tested on Python 3.10 with mediapipe 1.3.0 against a six-clip synthetic fixture (two words, three clips each). It wrote `train_X` of shape (120, 80, 162), `val_X` (2, 80, 162) and `test_X` (2, 80, 162), with `--frames 40 --min-samples-per-word 4` giving (8, 40, 162) training instead. `--max-copies-per-clip 10` caps what one clip may contribute, and on this fixture that brings training down to (22, 80, 162), because a single clip per word reaches the training split and each is limited to ten copies.
+
+### Notes on the code
+
+The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
 
 ## Results on these tensors
 
