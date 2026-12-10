@@ -20,7 +20,9 @@ Not my part: the Flutter app, the backend, the model architectures (CTR-GCN for 
 
 ## What NABRAH is
 
-NABRAH (نبرة, "tone of voice") is a mobile platform for two-way communication between deaf and hearing people. It recognises isolated signs in American Sign Language and in Egyptian Arabic Sign Language, translates between sign gloss and natural language, transcribes speech to text, and renders text back as a 3D avatar animation.
+NABRAH (نبرة, "tone of voice") is a mobile platform for two-way communication between deaf and hearing people. It recognises isolated signs in American Sign Language and in Egyptian Arabic Sign Language, translates between sign gloss and natural language, transcribes speech to text, and renders text back as a 3D avatar animation. The people it is built for have no voice, but each of them still has a nabra: a tone that sets them apart as themselves.
+
+The Arabic corpus is not studio footage. The people in the videos are the Deaf and hard-of-hearing signers who recorded the corpus themselves, filming on phone front cameras in ordinary rooms, so the clips carry the quality of the setting they were made in: whatever light the room had, moving backgrounds, and often one hand rather than two. That origin is the reason the rest of the pipeline looks the way it does. Clips are trimmed to the signing instead of used as raw phone video. The shoulder, not the frame edge, is the anchor, so distance from the camera and where the signer stands stop mattering. Frames are resampled to a fixed 80, so a 0.5 s sign and a 4.1 s sign become the same shape. Rare words are augmented, because a corpus collected by its own community, by hand, one take at a time, is uneven by nature. The people this tool is for are the people who recorded the data it learns from.
 
 Seven people, one graduation project, two languages.
 
@@ -62,8 +64,6 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 *The clips inside `3adwa`. The file name carries the word, the signer id and the clip number, so `3adwa__6_1.mp4` is signer 6's first clip. This one word has fifteen clips from three signers, ids 6, 15 and 20; twelve are in this crop.*
 
 ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was built for this project and is not published in full.
-
-The Arabic corpus is not studio footage. The people in the videos are the 19 Deaf and hard-of-hearing signers who recorded the corpus themselves, filming on phone front cameras in ordinary rooms, so the clips carry the quality of the setting they were made in: whatever light the room had, moving backgrounds, and often one hand rather than two. That origin is the reason the rest of the pipeline looks the way it does. Clips are trimmed to the signing instead of used as raw phone video. The shoulder, not the frame edge, is the anchor, so distance from the camera and where the signer stands stop mattering. Frames are resampled to a fixed 80, so a 0.5 s sign and a 4.1 s sign become the same shape. Rare words are augmented, because a corpus collected by its own community, by hand, one take at a time, is uneven by nature. The people this tool is for are the people who recorded the data it learns from.
 
 ### How much data each word had
 
