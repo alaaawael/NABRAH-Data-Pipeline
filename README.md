@@ -57,6 +57,10 @@ Neither model touches a raw video frame: every sample either of them saw came ou
 
 *Screenshot of the raw corpus: one folder per word class, and the folder name is the label the pipeline reads. This is a slice of the 408 folders.*
 
+![Clip files inside one word folder](assets/clip-naming.png)
+
+*The clips inside `3adwa`. The file name carries the word, the signer id and the clip number, so `3adwa__6_1.mp4` is signer 6's first clip. This one word has fifteen clips from three signers, ids 6, 15 and 20; twelve are in this crop.*
+
 ASL Citizen is not redistributed here. It is public and available from Microsoft Research under its own terms. The EgySL corpus was built for this project and is not published in full.
 
 The Arabic corpus is not studio footage. It was recorded by Deaf and hard-of-hearing signers themselves, filming on phone front cameras in ordinary rooms, so the clips carry the quality of the setting they were made in: whatever light the room had, moving backgrounds, and often one hand rather than two. That origin is the reason the rest of the pipeline looks the way it does. Clips are trimmed to the signing instead of used as raw phone video. The shoulder, not the frame edge, is the anchor, so distance from the camera and where the signer stands stop mattering. Frames are resampled to a fixed 80, so a 0.5 s sign and a 4.1 s sign become the same shape. Rare words are augmented, because a corpus collected by its own community, by hand, one take at a time, is uneven by nature. The people this tool is for are the people who recorded the data it learns from.
@@ -84,7 +88,7 @@ Stack: Python, OpenCV, MediaPipe Tasks API, NumPy, SciPy, scikit-learn, tqdm. Po
 | Augmentation floor | 60 training samples per class |
 | Split | per class 80/10/10, seed 42 |
 
-1. **Discovery.** Each subfolder under the raw video root is one word class, and its name is the label. `.mp4`, `.mov`, `.MOV` and `.avi` are picked up. The signer id and video number are parsed from the filename, including the single-underscore variant; the signer id is recorded, and the split later pools all signers.
+1. **Discovery.** Each subfolder under the raw video root is one word class, and its name is the label, so `3adwa__6_1.mp4` is signer 6's first clip for the word `3adwa`. `.mp4`, `.mov`, `.MOV` and `.avi` are picked up. The signer id and video number are parsed from the filename, including the single-underscore variant; the signer id is recorded, and the split later pools all signers.
 2. **Extraction.** MediaPipe's Tasks API, a `HandLandmarker` with `num_hands=2` and a `PoseLandmarker`, all thresholds at 0.5. Every frame gives 12 pose points (indices 11 to 22: shoulders, elbows, wrists and three hand points), 21 left-hand points and 21 right-hand points, each with x, y and z. Points the detector misses are zeros. There is no brightness or contrast handling.
 3. **Trimming.** The clip is cut down to the window between the first and last frame where a hand is detected, plus a two-frame buffer on each side. If that leaves fewer than 5 frames, the original clip is used.
 4. **Normalization.** Per frame, the shoulder midpoint (pose points 11 and 12) is subtracted from every landmark, and all three coordinates are divided by the shoulder width. Frames where a shoulder was not detected are left as they are.
@@ -177,7 +181,7 @@ NABRAH-Data-Pipeline/
 ├── LICENSE
 ├── requirements.txt
 ├── .gitignore
-├── assets/                         # the five figures in this README
+├── assets/                         # the six figures in this README
 ├── docs/
 │   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
 │   └── implementation-notes.md     # as-built: what src/preprocess.py does, step by step
