@@ -44,3 +44,13 @@ python src/preprocess_asl.py --dataset-root /path/to/ASL_Citizen --output-dir pr
 Options: `--dataset-root`, `--videos-dir`, `--splits-dir`, `--output-dir`, `--frames` (64), `--chunk-size` (256), `--save-dtype` (float32). The script needs MediaPipe's legacy Solutions API, which current releases removed, so install from `requirements-asl.txt` rather than `requirements.txt`; on a newer MediaPipe it stops with a message saying so.
 
 [docs/implementation-notes.md](../docs/implementation-notes.md#the-english-script-srcpreprocess_aslpy) describes the English script against the code.
+
+## `demo_skeleton.py`
+
+Runs the same extraction, normalization and resampling as `preprocess.py` on one clip and writes a three-panel PNG with the 54 landmarks over the first, middle and last frame. It imports the real functions, so what it draws is what the pipeline sees.
+
+```bash
+python src/demo_skeleton.py --video path/to/clip.mp4 --out skeleton.png
+```
+
+It prints the frame count, how many frames had a hand detected, and the tensor shape the pipeline produces for that clip.

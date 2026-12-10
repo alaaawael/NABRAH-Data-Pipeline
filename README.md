@@ -1,3 +1,6 @@
+Two sign-language preprocessing pipelines in Python: raw video in, MediaPipe landmarks out, shaped for the team's classifiers, one for Egyptian Arabic Sign Language and one for ASL Citizen.
+Both run from the command line, come with a pytest suite, and one command draws the extracted skeleton over a clip.
+
 # NABRAH: Data Preprocessing Pipeline
 
 ![Python](https://img.shields.io/badge/python-3.10-3776ab) ![MediaPipe](https://img.shields.io/badge/MediaPipe-Tasks%20API%20%2B%20Solutions-0097a7) ![models](https://img.shields.io/badge/models-PyTorch-ee4c2c) ![License](https://img.shields.io/badge/License-MIT-2ea44f)
@@ -134,6 +137,14 @@ python src/preprocess.py --raw-videos /path/to/raw_videos --output-dir processed
 
 Defaults: `raw_videos/` and `processed_dataset/` in the current directory, 80 frames per clip, 60 samples per class. The first run downloads the two MediaPipe model files into `models/` (about 17 MB), which is the only step that needs internet.
 
+### See the landmarks on one clip
+
+```bash
+python src/demo_skeleton.py --video path/to/clip.mp4 --out skeleton.png
+```
+
+It runs the same extraction, normalization and resampling as `src/preprocess.py` on that clip, importing those functions rather than copying them, and writes a three-panel PNG with the 54 landmarks drawn over the first, middle and last frame. It prints the tensor shape the pipeline produces for the clip. The two MediaPipe models are downloaded into `models/` on first run.
+
 ### The English script
 
 ```bash
@@ -154,6 +165,17 @@ The English script was smoke-tested the same way, on Python 3.10 with mediapipe 
 The second commit in this repo is a set of post-run fixes: coordinate-scale handling, checkpoint safety, an optional cap on augmented copies per source clip (off by default), and a few smaller ones. The full list, including the harness work needed to run the script outside Colab, is in [docs/implementation-notes.md](docs/implementation-notes.md#changes-from-the-original-colab-script). Default settings and training set sizes are the same as the first commit's. The published metrics below come from the pipeline as it stood at the first commit.
 
 The English script follows the same pattern: one commit holds the file exactly as it was written, the next holds the harness changes, and the one after fixes a single normalization case, all three listed in the implementation notes. Its extraction code is untouched.
+
+## Tests
+
+The Arabic script's own logic is covered by a pytest suite in `tests/`: shoulder normalization and the anchor fill for frames with a missed shoulder, resampling, trimming, the per-class split including the small-class rule, the augmentation floor and its optional copy cap, filename parsing, discovery and export. They run without MediaPipe and download no models.
+
+```bash
+pip install numpy==1.26.4 scipy==1.13.1 scikit-learn==1.5.2 opencv-python-headless==4.11.0.86 tqdm==4.66.5 pytest==8.3.3
+python -m pytest
+```
+
+`.github/workflows/tests.yml` runs the same thing on every push and pull request.
 
 ## Results on these tensors
 
@@ -203,14 +225,19 @@ NABRAH-Data-Pipeline/
 ├── requirements.txt                # Arabic pipeline: MediaPipe Tasks, SciPy, scikit-learn
 ├── requirements-asl.txt            # English pipeline: MediaPipe pinned to 0.10.21
 ├── .gitignore
+├── .github/workflows/tests.yml     # pytest on every push and pull request
 ├── assets/                         # the six figures in this README
 ├── docs/
 │   ├── preprocessing-pipeline.md   # design write-up: full analysis, decisions, iterations
 │   └── implementation-notes.md     # as-built: both scripts, against the code
+├── tests/
+│   ├── conftest.py                 # path setup, and a MediaPipe stub when it is absent
+│   └── test_preprocess.py          # the Arabic script's logic
 └── src/
     ├── README.md
     ├── preprocess.py               # the EgySL pipeline, end to end
-    └── preprocess_asl.py           # the ASL Citizen pipeline, end to end
+    ├── preprocess_asl.py           # the ASL Citizen pipeline, end to end
+    └── demo_skeleton.py            # draws the 54 landmarks over one clip
 ```
 
 ## More
