@@ -29,12 +29,14 @@ from preprocess import (
     resample_sequence,
 )
 
-# Pose points 0 and 1 are the shoulders; the rest of the arm chain follows
-# BlazePose 11-22 in order, which is what the extractor keeps.
+# Pose points 0 and 1 are the shoulders; 2-5 are the elbows and wrists, and 6-11
+# are the pinky, index and thumb of each hand. Only the arm chain is joined here:
+# the three hand points of each side are drawn as dots, because joining them to
+# the wrist crosses the hand skeleton drawn on top of them.
 POSE_EDGES = (
     (0, 1),                                             # shoulder to shoulder
-    (0, 2), (2, 4), (4, 6), (4, 8), (4, 10),            # left arm and hand points
-    (1, 3), (3, 5), (5, 7), (5, 9), (5, 11),            # right arm and hand points
+    (0, 2), (2, 4),                                     # left arm
+    (1, 3), (3, 5),                                     # right arm
 )
 
 # Standard 21-point MediaPipe hand topology.
@@ -95,7 +97,13 @@ def draw_landmarks(frame, landmarks: np.ndarray, radius: int = 3) -> np.ndarray:
             if visible(point):
                 cv2.circle(out, tuple(point.astype(int)), radius, colour, -1, cv2.LINE_AA)
 
-    draw_chain(pose, POSE_EDGES, POSE_COLOUR)
+    for a, b in POSE_EDGES:
+        if visible(pose[a]) and visible(pose[b]):
+            cv2.line(out, tuple(pose[a].astype(int)), tuple(pose[b].astype(int)), POSE_COLOUR, 2, cv2.LINE_AA)
+    for point in pose:
+        if visible(point):
+            cv2.circle(out, tuple(point.astype(int)), 2, POSE_COLOUR, -1, cv2.LINE_AA)
+
     draw_chain(left, HAND_EDGES, LEFT_COLOUR)
     draw_chain(right, HAND_EDGES, RIGHT_COLOUR)
 
