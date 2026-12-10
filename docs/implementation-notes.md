@@ -1,8 +1,8 @@
-# Implementation notes: what `src/preprocess.py` does
+# Implementation notes: what the preprocessing scripts do
 
-This page describes the pipeline as the script implements it, step by step. `docs/preprocessing-pipeline.md` is the design write-up. Where the two differ, this page follows the code.
+This page covers both scripts as they are implemented. The first half is the Arabic pipeline, `src/preprocess.py`, step by step. The second half is the English script, `src/preprocess_asl.py`. `docs/preprocessing-pipeline.md` is the design write-up for the Arabic pipeline; where the write-up and the code differ, this page follows the code.
 
-Input: a folder of raw videos, one subfolder per word class. Output: NumPy arrays plus a label map. Both are command-line options, and the defaults are `raw_videos/` and `processed_dataset/` in the current directory.
+For the Arabic pipeline, input is a folder of raw videos, one subfolder per word class, and output is NumPy arrays plus a label map. Both are command-line options, and the defaults are `raw_videos/` and `processed_dataset/` in the current directory.
 
 ## Changes from the original Colab script
 
@@ -30,6 +30,46 @@ These came after the training runs whose numbers the README quotes, so 85.35% To
 13. Filenames with no readable signer id were included silently. They now warn once per file and are counted in `dataset_stats.json`.
 
 Unchanged on purpose: the small-class split rule. A class with one or two clips cannot fill three partitions, so it lands in train (and validation) only. That is intentional and documented rather than fixed.
+
+## The English script: `src/preprocess_asl.py`
+
+The English side is a separate script because it answers a different dataset. ASL Citizen ships its own `train.csv`, `val.csv` and `test.csv`; the script reads them and writes one chunk set per split. There is no split logic in it and no augmentation. Keeping the dataset's published partition is what keeps the numbers comparable with the baselines published for ASL Citizen.
+
+Per clip:
+
+1. **Frame sampling.** The frame count comes from the container. A clip longer than 64 frames is sampled to 64 evenly spaced frames; a shorter one contributes all its frames and is zero-padded at the end.
+2. **Extraction.** MediaPipe Holistic at `model_complexity=0`, run on each sampled frame after a resize to 256x256. Every frame gives 33 pose, 21 left hand, 21 right hand and 40 lip landmarks, each with x, y and z: 115 points, 345 values.
+3. **Missing detections.** Each of those 345 values is interpolated over time from the frames where it was found.
+4. **Centring and scale.** The nose (pose point 0) is subtracted from every landmark, and all coordinates are divided by one scale per clip: the mean distance between pose points 11 and 12, the shoulders, over the frames where the two were found.
+5. **Length.** Padded or centre-cropped to exactly 64 frames, then transposed to `(C, T, V)`.
+6. **Storage.** `.npz` chunks of 256 samples per split holding `x` `(N, 3, 64, 115)`, `y` `(N,)` and `video_ids` `(N,)`, plus one `label_map.json` for all three splits, in sorted gloss order.
+
+### Changes from the original English script
+
+The script arrived with its paths hard-coded at the top. These are the changes made since, all of them to how it is run. The extraction and normalization steps above are untouched.
+
+1. The hard-coded `DATASET_ROOT = r"D:\ASL_Citizen"` and the `videos/`, `splits/` and `./processed_chunks` paths derived from it are gone. They are argparse options: `--dataset-root`, `--videos-dir`, `--splits-dir`, `--output-dir`. `videos/` and `splits/` are still resolved under the dataset root by default.
+2. `TARGET_FRAMES`, `CHUNK_SIZE` and `SAVE_DTYPE` moved into `CONFIG` and can be overridden with `--frames`, `--chunk-size` and `--save-dtype`. The defaults are unchanged: 64 frames, 256 samples per chunk, float32. `save_chunk()` takes the dtype as an argument instead of reading the constant.
+3. MediaPipe removed `mp.solutions` in current releases (1.3.0 has none), and the script needs `mp.solutions.holistic`. `get_mp_holistic()` now checks for it and stops with a message naming `requirements-asl.txt`, instead of failing on an `AttributeError` inside a training-shaped run. `requirements-asl.txt` pins `mediapipe==0.10.21` and `numpy<2`; the code itself is unchanged.
+4. The entry point turns the expected failures (a missing split CSV, a wrong column name, the MediaPipe version) into one `Error: ...` line and exit status 1 instead of a traceback. The `if __name__ == "__main__"` guard was already there.
+5. Clips listed in a split CSV but missing from the videos folder, and clips OpenCV cannot open, used to be skipped in silence. They are counted and reported at the end, with the first few names of each. `[WARN] Cannot open ...` for a corrupt file was already printed per clip.
+6. A module docstring says what the script reads, what it writes, and which MediaPipe API it needs.
+
+### Behaviour worth knowing
+
+- **Undetected landmark groups.** The interpolation step fills a value that was never found with 0, and centring happens after that. So a hand or a face that MediaPipe never detected in a clip sits at the nose in the output, and every landmark of that group shares one point, rather than reading as zeros. This is the original behaviour and it is documented rather than changed: the tensors the ASL numbers in the README come from were produced this way. In ASL Citizen footage a face and both hands are usually detected, so the case is rare, and it is visible per sample as a group of identical rows.
+- **Short clips.** A clip of 20 frames gives 20 real frames and 44 rows of zeros, because padding happens after centring and scaling.
+- **Class coverage.** `label_map.json` is built from every gloss in the three CSVs, so a class whose only clips are missing from disk still gets an index, with no samples behind it.
+- **`--save-dtype float16`** halves the file size; float32 is the default and the format the tensors were trained in.
+
+### Running the English script
+
+```bash
+pip install -r requirements-asl.txt
+python src/preprocess_asl.py --dataset-root /path/to/ASL_Citizen --output-dir processed_asl
+```
+
+The dataset root holds `videos/` (the clips named in the CSVs) and `splits/` (the three CSVs). MediaPipe downloads the Holistic model on first use, so the first run needs internet. Tested on Python 3.10 with mediapipe 0.10.21 against a five-clip synthetic fixture plus one unreadable file: it wrote `train_chunk_0000.npz` with 3 samples, `val_chunk_0000.npz` with 2 and `test_chunk_0000.npz` with 1, all `(N, 3, 64, 115)` float32, and reported the one missing clip and the one unreadable file. On mediapipe 1.3.0 the same command stops with `Error: mediapipe 1.3.0 has no mp.solutions.holistic ...` and exit status 1.
 
 ## Configuration
 

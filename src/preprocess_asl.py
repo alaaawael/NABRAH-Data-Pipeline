@@ -1,6 +1,20 @@
+"""ASL Citizen preprocessing: videos and split CSVs in, (3, 64, 115) chunks out.
+
+Reads ASL Citizen's own train/val/test CSVs, extracts MediaPipe Holistic landmarks
+per frame (33 pose + 21 left hand + 21 right hand + 40 lip), centres on the nose,
+scales by shoulder width and writes (C, T, V) arrays in .npz chunks per split.
+
+Usage:
+    python preprocess_asl.py --dataset-root /path/to/ASL_Citizen --output-dir processed_chunks
+
+Needs the legacy MediaPipe Solutions API, which current releases removed; install
+from requirements-asl.txt rather than the Arabic script's requirements.txt.
+"""
+
 import os
 import json
 import gc
+import argparse
 from pathlib import Path
 from typing import List, Optional
 
@@ -14,18 +28,22 @@ from tqdm import tqdm
 # CONFIGURATION
 # ===========================
 
-DATASET_ROOT = r"D:\ASL_Citizen"
+CONFIG = {
+    "dataset_root": None,     # --dataset-root, holds videos/ and splits/
+    "videos_dir": None,       # --videos-dir, defaults to <dataset-root>/videos
+    "splits_dir": None,       # --splits-dir, defaults to <dataset-root>/splits
+    "output_dir": "processed_chunks",
+    "frames": 64,             # fixed number of frames per sample (T)
+    "chunk_size": 256,        # how many samples per .npz chunk
+    "save_dtype": "float32",  # "float16" to save disk space
+}
 
-VIDEOS_DIR = Path(DATASET_ROOT) / "videos"
-SPLITS_DIR = Path(DATASET_ROOT) / "splits"
-
-# Where to save processed output
-OUTPUT_DIR = "./processed_chunks"
-
-# Sequence and storage settings
-TARGET_FRAMES = 64      # fixed number of frames per sample (T)
-CHUNK_SIZE = 256        # how many samples per .npz chunk
-SAVE_DTYPE = "float32"  # "float16" to save disk space
+# Things worth reporting that are discovered while the pipeline runs.
+RUN_NOTES = {
+    "missing_videos": [],
+    "unreadable_videos": [],
+    "skipped_sequences": 0,
+}
 
 # ===========================
 # SUPPRESS TENSORFLOW LOGS
@@ -38,6 +56,12 @@ os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 # ===========================
 def get_mp_holistic():
     """Create a MediaPipe Holistic model instance."""
+    if not hasattr(mp, "solutions") or not hasattr(getattr(mp, "solutions", None), "holistic"):
+        raise RuntimeError(
+            f"mediapipe {getattr(mp, '__version__', 'unknown')} has no mp.solutions.holistic. "
+            "This script uses the legacy Solutions API, which newer releases removed. "
+            "Install the pinned version from requirements-asl.txt."
+        )
     return mp.solutions.holistic.Holistic(
         static_image_mode=False,
         model_complexity=0,
@@ -316,7 +340,8 @@ def detect_video_file_column(df: pd.DataFrame) -> str:
 
 def save_chunk(out_dir: Path, split_name: str,
                chunk_idx: int,
-               X: List[np.ndarray], Y: List[int], V: List[str]):
+               X: List[np.ndarray], Y: List[int], V: List[str],
+               save_dtype: str = "float32"):
     """
     Save one chunk of data as an .npz file:
       - x: (N, C, T, V)  # ST-GCN input (without M)
@@ -330,7 +355,7 @@ def save_chunk(out_dir: Path, split_name: str,
     y = np.array(Y, dtype=np.int64)
     vids = np.array(V)
 
-    if SAVE_DTYPE == "float16":
+    if save_dtype == "float16":
         x = x.astype(np.float16)
     else:
         x = x.astype(np.float32)
@@ -344,15 +369,60 @@ def save_chunk(out_dir: Path, split_name: str,
 # ===========================
 # MAIN
 # ===========================
-def main():
-    out_root = Path(OUTPUT_DIR)
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Extract MediaPipe Holistic landmarks from ASL Citizen into ST-GCN chunks.")
+    parser.add_argument("--dataset-root", required=True,
+                        help="ASL Citizen root folder, holding videos/ and splits/")
+    parser.add_argument("--videos-dir", default=None,
+                        help="Folder of clips (default: <dataset-root>/videos)")
+    parser.add_argument("--splits-dir", default=None,
+                        help="Folder holding train.csv, val.csv and test.csv "
+                             "(default: <dataset-root>/splits)")
+    parser.add_argument("--output-dir", default=CONFIG["output_dir"],
+                        help="Where the .npz chunks and label_map.json are written "
+                             "(default: processed_chunks)")
+    parser.add_argument("--frames", type=int, default=CONFIG["frames"],
+                        help="Frames every clip is sampled to (default: 64)")
+    parser.add_argument("--chunk-size", type=int, default=CONFIG["chunk_size"],
+                        help="Samples per .npz chunk (default: 256)")
+    parser.add_argument("--save-dtype", choices=["float32", "float16"],
+                        default=CONFIG["save_dtype"],
+                        help="Stored dtype for the arrays (default: float32)")
+    return parser.parse_args(argv)
+
+
+def run_pipeline(args=None):
+    if args is None:
+        args = parse_args()
+    CONFIG["dataset_root"] = args.dataset_root
+    CONFIG["videos_dir"] = args.videos_dir or str(Path(args.dataset_root) / "videos")
+    CONFIG["splits_dir"] = args.splits_dir or str(Path(args.dataset_root) / "splits")
+    CONFIG["output_dir"] = args.output_dir
+    CONFIG["frames"] = args.frames
+    CONFIG["chunk_size"] = args.chunk_size
+    CONFIG["save_dtype"] = args.save_dtype
+
+    videos_dir = Path(CONFIG["videos_dir"])
+    splits_dir = Path(CONFIG["splits_dir"])
+    out_root = Path(CONFIG["output_dir"])
     out_root.mkdir(parents=True, exist_ok=True)
+
+    print("=" * 60)
+    print("ASL Citizen — Holistic landmark extraction")
+    print("=" * 60)
+    print(f"[Config] videos dir      : {videos_dir}")
+    print(f"[Config] splits dir      : {splits_dir}")
+    print(f"[Config] output dir      : {out_root}")
+    print(f"[Config] frames          : {CONFIG['frames']}")
+    print(f"[Config] chunk size      : {CONFIG['chunk_size']}")
+    print(f"[Config] save dtype      : {CONFIG['save_dtype']}")
 
     # Load split CSVs: train.csv, val.csv, test.csv
     split_files = {
-        "train": SPLITS_DIR / "train.csv",
-        "val":   SPLITS_DIR / "val.csv",
-        "test":  SPLITS_DIR / "test.csv",
+        "train": splits_dir / "train.csv",
+        "val":   splits_dir / "val.csv",
+        "test":  splits_dir / "test.csv",
     }
 
     dfs = {}
@@ -382,7 +452,7 @@ def main():
         json.dump(label_map, f, indent=2, ensure_ascii=False)
     print(f"[INFO] Num labels: {len(label_map)}")
 
-    processor = ASLPreprocessor(TARGET_FRAMES)
+    processor = ASLPreprocessor(CONFIG["frames"])
 
     # Process each split separately: train, val, test
     with get_mp_holistic() as holistic:
@@ -396,18 +466,21 @@ def main():
                 video_file = getattr(row, file_col)    # e.g. 'VID_0001.mp4'
                 gloss      = getattr(row, label_col)   # e.g. 'BOOK'
 
-                video_path = VIDEOS_DIR / video_file
+                video_path = videos_dir / video_file
                 if not video_path.exists():
                     # Adjust this if your videos are in subfolders
                     # e.g. VIDEOS_DIR / "train" / video_file
+                    RUN_NOTES["missing_videos"].append(f"{split_name}/{video_file}")
                     continue
 
                 raw = processor.extract(video_path, holistic)
                 if raw.size == 0:
+                    RUN_NOTES["unreadable_videos"].append(f"{split_name}/{video_file}")
                     continue
 
                 seq = processor.process(raw)
                 if seq is None:
+                    RUN_NOTES["skipped_sequences"] += 1
                     continue
 
                 vid_id = Path(video_file).stem  # store without extension
@@ -416,20 +489,32 @@ def main():
                 Y.append(label_map[gloss])
                 V.append(vid_id)
 
-                if len(X) >= CHUNK_SIZE:
-                    save_chunk(out_root, split_name, chunk_idx, X, Y, V)
+                if len(X) >= CONFIG["chunk_size"]:
+                    save_chunk(out_root, split_name, chunk_idx, X, Y, V, CONFIG["save_dtype"])
                     chunk_idx += 1
                     X, Y, V = [], [], []
                     gc.collect()
 
             # Save final partial chunk
             if X:
-                save_chunk(out_root, split_name, chunk_idx, X, Y, V)
+                save_chunk(out_root, split_name, chunk_idx, X, Y, V, CONFIG["save_dtype"])
                 X, Y, V = [], [], []
                 gc.collect()
+
+    missing = RUN_NOTES["missing_videos"]
+    unreadable = RUN_NOTES["unreadable_videos"]
+    if missing:
+        print(f"[WARN] {len(missing)} listed videos were not found, first few: {missing[:5]}")
+    if unreadable:
+        print(f"[WARN] {len(unreadable)} videos could not be read, first few: {unreadable[:5]}")
+    if RUN_NOTES["skipped_sequences"]:
+        print(f"[WARN] {RUN_NOTES['skipped_sequences']} sequences were skipped after extraction")
 
     print("\n[DONE] Preprocessing complete.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        run_pipeline()
+    except (RuntimeError, FileNotFoundError, ValueError) as exc:
+        raise SystemExit(f"Error: {exc}")
